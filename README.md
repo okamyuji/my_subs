@@ -23,7 +23,7 @@ git config core.hooksPath .githooks
 
 iOS実機向けにビルドするときは、Apple DeveloperのTeam IDを`ios/Flutter/DevelopmentTeam.xcconfig`に`DEVELOPMENT_TEAM = <Team ID>`の形で書きます。このファイルは`.gitignore`の対象です。Xcodeの署名画面でチームを選ぶと`project.pbxproj`にTeam IDが書き込まれてしまうので、署名画面での選択は避けてください。
 
-pre-commitは、フォーマット、静的解析、テスト、カバレッジ80%以上の判定を順に実行します。pre-pushは接続中のAndroidエミュレータでE2Eテストを実行するので、push前にエミュレータを起動しておいてください。E2Eテストはアプリのデータを消してアンインストールするため、実機では実行しません。GitHub Actionsのワークフローは、pushとpull requestごとに同じ検証を実行し、加えてdebug APKをビルドします。E2EテストはCIで実行せず、pre-pushだけで実行します。
+pre-commitは、非公開ファイルの検査、フォーマット、静的解析、テスト、カバレッジ80%以上の判定を順に実行します。pre-pushは履歴全体の非公開ファイル検査と、接続中のAndroidエミュレータでのE2Eテストを実行するので、push前にエミュレータを起動しておいてください。E2Eテストはアプリのデータを消してアンインストールするため、実機では実行しません。GitHub Actionsのワークフローは、pushとpull requestごとにpre-commitと同じ検証を実行します。加えて、履歴全体の非公開ファイル検査、その検査のテスト、セキュリティスキャン、debug APKのビルドを実行します。E2EテストはCIで実行せず、pre-pushだけで実行します。
 
 ## アプリアイコン
 
