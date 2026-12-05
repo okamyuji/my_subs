@@ -30,3 +30,5 @@ jobs:
       - run: flutter analyze --fatal-infos
       - run: flutter test --coverage
       - run: dart run tool/check_coverage.dart 80
+      # AAR metadata (e.g. a plugin's minimum compileSdk) is checked only by a Gradle build.
+      - run: flutter build apk --debug
