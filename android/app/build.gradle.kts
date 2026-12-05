@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "work.okamyuji.my_subs"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications requires compileSdk 37+, which can exceed Flutter's default.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
