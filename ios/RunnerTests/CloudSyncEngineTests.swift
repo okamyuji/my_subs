@@ -85,7 +85,7 @@ final class CloudSyncEngineTests: XCTestCase {
     }
     engine.start(all: ["a": a])
 
-    await engine.handleFetched(records: [remote], deletedIDs: ["a"])
+    await engine.handleFetched(records: [remote], deletedIDs: ["a"], engine.engine!)
 
     XCTAssertEqual(mirrorOnDisk, ["a": a])
     XCTAssertEqual(delivered.map(\.0), [["B"]])
@@ -96,7 +96,7 @@ final class CloudSyncEngineTests: XCTestCase {
 
   func testFetchedRecordsOfOtherTypesAreNotDelivered() async {
     let (engine, _) = started([:])
-    await engine.handleFetched(records: [CKRecord(recordType: "Other")], deletedIDs: [])
+    await engine.handleFetched(records: [CKRecord(recordType: "Other")], deletedIDs: [], engine.engine!)
     XCTAssertTrue(delivered.isEmpty)
   }
 
@@ -196,14 +196,32 @@ final class CloudSyncEngineTests: XCTestCase {
     messenger.handler?(start) { _ in }
     XCTAssertEqual(try saved().mirror, [:])
 
-    await engine.handleFetched(records: [SyncRecord.make(id: "b", local: b, systemFields: nil)], deletedIDs: ["a"])
+    await engine.handleFetched(records: [SyncRecord.make(id: "b", local: b, systemFields: nil)], deletedIDs: ["a"], engine.engine!)
 
     let sent = codec.decodeMethodCall(try XCTUnwrap(messenger.sent))
     XCTAssertEqual(sent.method, "remoteChanges")
     XCTAssertEqual(sent.arguments as? NSDictionary, ["upserts": ["B"], "deletes": ["a"]])
     XCTAssertEqual(try saved().mirror, ["b": b])
   }
+
+  func testSignedInLaunchQueuesEverythingOnlyWhenSignedIn() {
+    let (engine, ck) = started(["a": a])
+    engine.enqueueAllIfNeeded(signedIn: false)
+    XCTAssertEqual(pending(ck), [])
+    engine.enqueueAllIfNeeded(signedIn: true)
+    XCTAssertEqual(ck.state.pendingDatabaseChanges, [zone])
+    XCTAssertEqual(pending(ck), [.saveRecord(SyncRecord.recordID("a"))])
+  }
+
+  func testFetchedRecordWithPendingDeleteIsNotDelivered() async throws {
+    let (engine, ck) = started(["b": b])
+    engine.delete(id: "b")
+    await engine.handleFetched(records: [SyncRecord.make(id: "b", local: b, systemFields: nil)], deletedIDs: [], ck)
+    XCTAssertTrue(delivered.isEmpty)
+    XCTAssertEqual(try saved().mirror, [:])
+  }
 }
+
 
 private final class FakeMessenger: NSObject, FlutterBinaryMessenger {
   var handler: FlutterBinaryMessageHandler?
