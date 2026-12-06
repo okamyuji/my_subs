@@ -22,12 +22,11 @@ Future<void> main() async {
   );
   final presets = await loadPresets(rootBundle);
   await store.load();
-  sync.onRemoteChanges = store.applyRemote;
   // A missing or slow native side must not block or crash app launch.
   unawaited(
-    sync
-        .start(store.items)
-        .catchError((Object e) => debugPrint('cloud sync start failed: $e')),
+    store.startSync().catchError(
+      (Object e) => debugPrint('cloud sync start failed: $e'),
+    ),
   );
   runApp(
     MySubsApp(

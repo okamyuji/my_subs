@@ -68,6 +68,13 @@ class SubscriptionStore extends ChangeNotifier {
     await _syncSafely(() => sync.delete(id));
   }
 
+  /// The handler must be set before start: the native side may deliver
+  /// remote changes as soon as it starts.
+  Future<void> startSync() {
+    sync.onRemoteChanges = applyRemote;
+    return sync.start(_items);
+  }
+
   /// Last write wins: a remote record replaces the local one only when its
   /// updatedAt is strictly newer. Never echoes back to [sync].
   Future<void> applyRemote(

@@ -107,4 +107,11 @@ void main() {
     );
     expect(s.updatedAt.isUtc, isTrue);
   });
+
+  test('accepts every allowed interval', () {
+    for (final months in [1, 3, 6, 12]) {
+      final m = sub.toJson()..['intervalMonths'] = months;
+      expect(Subscription.fromJson(m).intervalMonths, months);
+    }
+  });
 }

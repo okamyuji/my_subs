@@ -23,16 +23,23 @@ class FakeCloudSync implements CloudSync {
   FakeCloudSync({this.throwOnCall = false});
 
   final bool throwOnCall;
+  final events = <String>[];
+  Future<void> Function(List<String>, List<String>)? handler;
   final saved = <Subscription>[];
   final deleted = <String>[];
 
   @override
   set onRemoteChanges(
     Future<void> Function(List<String>, List<String>) handler,
-  ) {}
+  ) {
+    events.add('handler');
+    this.handler = handler;
+  }
 
   @override
-  Future<void> start(List<Subscription> all) async {}
+  Future<void> start(List<Subscription> all) async {
+    events.add('start:${all.length}');
+  }
 
   @override
   Future<void> save(Subscription s) async {
@@ -172,6 +179,15 @@ void main() {
       expect(sync.saved.single.id, 'a');
       expect(sync.saved.single.updatedAt, DateTime.utc(2026, 12, 6));
       expect(sync.deleted, ['a']);
+    });
+
+    test('startSync connects the handler before start', () async {
+      final sync = FakeCloudSync();
+      final store = await seeded([sub('a', at: jan)], sync: sync);
+      await store.startSync();
+      expect(sync.events, ['handler', 'start:1']);
+      await sync.handler!([_subJson(sub('b', at: feb))], []);
+      expect(store.items.map((e) => e.id), ['a', 'b']);
     });
 
     test('applyRemote adopts newer upserts', () async {

@@ -5,7 +5,11 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_subs/cloud_sync.dart';
+import 'package:my_subs/store.dart';
 import 'package:my_subs/subscription.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -98,6 +102,34 @@ void main() {
       expect(order, ['handler done', 'reply']);
       expect(upserts, ['u1']);
       expect(deletes, ['d1']);
+    },
+  );
+
+  test(
+    'remote changes reach the store without echoing over the channel',
+    () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final store = SubscriptionStore(
+        SharedPreferencesAsync(),
+        sync: MethodChannelCloudSync(),
+      );
+      await store.load();
+      await store.startSync();
+      calls.clear();
+      final remote = sub('r');
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          MethodCall('remoteChanges', {
+            'upserts': [jsonEncode(remote.toJson())],
+            'deletes': <String>[],
+          }),
+        ),
+        (_) {},
+      );
+      expect(store.items.map((e) => e.id), ['r']);
+      expect(calls, isEmpty);
     },
   );
 
