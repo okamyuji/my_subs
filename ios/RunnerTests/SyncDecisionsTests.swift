@@ -71,4 +71,80 @@ final class SyncDecisionsTests: XCTestCase {
     let s = fullState()
     XCTAssertEqual(stateAfter(.signIn, s), s)
   }
+
+  private func rec(_ json: String, _ at: Date) -> LocalRecord { LocalRecord(json: json, updatedAt: at) }
+
+  private func state(mirror: [String: LocalRecord], fields: [String: Data] = [:]) -> SyncState {
+    SyncState(engineState: Data([1]), mirror: mirror, serverSystemFields: fields, hasUploadedAll: true)
+  }
+
+  func testFetchedNewerServerRecordReplacesMirrorAndStoresFields() {
+    let server = RemoteRecord(id: "a", record: rec("S", t.addingTimeInterval(1)), systemFields: Data([9]))
+    let r = applyFetched(state(mirror: ["a": rec("L", t)]), modifications: [server], deletions: [])
+    XCTAssertEqual(r.state, state(mirror: ["a": server.record], fields: ["a": Data([9])]))
+    XCTAssertEqual(r.upserts, ["S"])
+    XCTAssertEqual(r.deletes, [])
+  }
+
+  func testFetchedOlderServerRecordKeepsLocalMirrorButStoresFields() {
+    let server = RemoteRecord(id: "a", record: rec("S", t), systemFields: Data([9]))
+    let r = applyFetched(state(mirror: ["a": rec("L", t.addingTimeInterval(1))]), modifications: [server], deletions: [])
+    XCTAssertEqual(r.state, state(mirror: ["a": rec("L", t.addingTimeInterval(1))], fields: ["a": Data([9])]))
+    XCTAssertEqual(r.upserts, ["S"])
+  }
+
+  func testFetchedUnknownRecordIsAddedToMirror() {
+    let server = RemoteRecord(id: "b", record: rec("S", t), systemFields: Data([9]))
+    let r = applyFetched(state(mirror: [:]), modifications: [server], deletions: [])
+    XCTAssertEqual(r.state.mirror, ["b": server.record])
+  }
+
+  func testFetchedDeletionRemovesMirrorAndFields() {
+    let s = state(mirror: ["a": rec("L", t), "b": rec("B", t)], fields: ["a": Data([1]), "b": Data([2])])
+    let r = applyFetched(s, modifications: [], deletions: ["a"])
+    XCTAssertEqual(r.state, state(mirror: ["b": rec("B", t)], fields: ["b": Data([2])]))
+    XCTAssertEqual(r.upserts, [])
+    XCTAssertEqual(r.deletes, ["a"])
+  }
+
+  func testServerChangedWithNewerLocalKeepsLocalAndResends() {
+    let server = RemoteRecord(id: "a", record: rec("S", t), systemFields: Data([9]))
+    let p = planFailedSave(state(mirror: ["a": rec("L", t.addingTimeInterval(1))]), id: "a", failure: .serverChanged(server))
+    XCTAssertEqual(p, FailedSavePlan(
+      state: state(mirror: ["a": rec("L", t.addingTimeInterval(1))], fields: ["a": Data([9])]),
+      resend: true, saveZone: false, upsert: nil))
+  }
+
+  func testServerChangedWithNewerServerTakesServerAndTellsDart() {
+    let server = RemoteRecord(id: "a", record: rec("S", t.addingTimeInterval(1)), systemFields: Data([9]))
+    let p = planFailedSave(state(mirror: ["a": rec("L", t)]), id: "a", failure: .serverChanged(server))
+    XCTAssertEqual(p, FailedSavePlan(
+      state: state(mirror: ["a": server.record], fields: ["a": Data([9])]),
+      resend: false, saveZone: false, upsert: "S"))
+  }
+
+  func testServerChangedForLocallyDeletedRecordOnlyStoresFields() {
+    let server = RemoteRecord(id: "a", record: rec("S", t), systemFields: Data([9]))
+    let p = planFailedSave(state(mirror: [:]), id: "a", failure: .serverChanged(server))
+    XCTAssertEqual(p, FailedSavePlan(state: state(mirror: [:], fields: ["a": Data([9])]), resend: false, saveZone: false, upsert: nil))
+  }
+
+  func testServerChangedWithoutServerRecordChangesNothing() {
+    let s = state(mirror: ["a": rec("L", t)], fields: ["a": Data([1])])
+    XCTAssertEqual(planFailedSave(s, id: "a", failure: .serverChanged(nil)),
+                   FailedSavePlan(state: s, resend: false, saveZone: false, upsert: nil))
+  }
+
+  func testUnknownItemDropsFieldsAndResendsAsNew() {
+    let s = state(mirror: ["a": rec("L", t)], fields: ["a": Data([1]), "b": Data([2])])
+    XCTAssertEqual(planFailedSave(s, id: "a", failure: .unknownItem),
+                   FailedSavePlan(state: state(mirror: ["a": rec("L", t)], fields: ["b": Data([2])]),
+                                  resend: true, saveZone: false, upsert: nil))
+  }
+
+  func testZoneNotFoundCreatesZoneDropsFieldsAndResends() {
+    let s = state(mirror: ["a": rec("L", t)], fields: ["a": Data([1])])
+    XCTAssertEqual(planFailedSave(s, id: "a", failure: .zoneNotFound),
+                   FailedSavePlan(state: state(mirror: ["a": rec("L", t)]), resend: true, saveZone: true, upsert: nil))
+  }
 }

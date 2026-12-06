@@ -30,3 +30,72 @@ func stateAfter(_ event: AccountEvent, _ s: SyncState) -> SyncState {
     return out
   }
 }
+
+// An unreadable file is treated as a first launch: Dart's data is the truth and is sent again in full.
+func stateOnStart(file url: URL, all: [String: LocalRecord]) -> SyncState {
+  guard var s = try? SyncStateFile.load(from: url) else {
+    return SyncState(engineState: nil, mirror: all, serverSystemFields: [:], hasUploadedAll: false)
+  }
+  s.mirror = all
+  return s
+}
+
+struct RemoteRecord: Equatable {
+  var id: String
+  var record: LocalRecord
+  var systemFields: Data
+}
+
+// Every fetched JSON goes to Dart, which keeps only the newer ones; the mirror follows the same rule.
+func applyFetched(_ s: SyncState, modifications: [RemoteRecord], deletions: [String])
+  -> (state: SyncState, upserts: [String], deletes: [String])
+{
+  var out = s
+  for m in modifications {
+    out.serverSystemFields[m.id] = m.systemFields
+    if let local = out.mirror[m.id], resolveConflict(local: local.updatedAt, server: m.record.updatedAt) == .local {
+      continue
+    }
+    out.mirror[m.id] = m.record
+  }
+  for id in deletions {
+    out.mirror[id] = nil
+    out.serverSystemFields[id] = nil
+  }
+  return (out, modifications.map(\.record.json), deletions)
+}
+
+enum SaveFailure: Equatable {
+  case serverChanged(RemoteRecord?)
+  case unknownItem
+  case zoneNotFound
+}
+
+struct FailedSavePlan: Equatable {
+  var state: SyncState
+  var resend: Bool
+  var saveZone: Bool
+  var upsert: String?
+}
+
+func planFailedSave(_ s: SyncState, id: String, failure: SaveFailure) -> FailedSavePlan {
+  var out = s
+  switch failure {
+  case .serverChanged(nil):
+    return FailedSavePlan(state: s, resend: false, saveZone: false, upsert: nil)
+  case .serverChanged(let server?):
+    out.serverSystemFields[id] = server.systemFields
+    guard let local = s.mirror[id] else {
+      return FailedSavePlan(state: out, resend: false, saveZone: false, upsert: nil)
+    }
+    if resolveConflict(local: local.updatedAt, server: server.record.updatedAt) == .local {
+      return FailedSavePlan(state: out, resend: true, saveZone: false, upsert: nil)
+    }
+    out.mirror[id] = server.record
+    return FailedSavePlan(state: out, resend: false, saveZone: false, upsert: server.record.json)
+  case .unknownItem, .zoneNotFound:
+    // The stored fields point at a record or zone the server no longer has.
+    out.serverSystemFields[id] = nil
+    return FailedSavePlan(state: out, resend: true, saveZone: failure == .zoneNotFound, upsert: nil)
+  }
+}
