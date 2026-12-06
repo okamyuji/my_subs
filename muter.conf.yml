@@ -1,0 +1,13 @@
+executable: /usr/bin/xcodebuild
+arguments:
+  - test
+  - -workspace
+  - ios/Runner.xcworkspace
+  - -scheme
+  - Runner
+  - -destination
+  - platform=iOS Simulator,name=iPhone 17e
+  - -only-testing:RunnerTests
+exclude: []
+excludeCalls: []
+coverageThreshold: 0
