@@ -38,6 +38,19 @@ void main() {
     expect(reloaded.recoveredFromCorruption, isFalse);
   });
 
+  test('upsert stamps updatedAt from the clock', () async {
+    final store = SubscriptionStore(
+      prefs,
+      now: () => DateTime.utc(2026, 12, 6),
+    );
+    await store.load();
+    await store.upsert(sub('a'));
+    expect(store.items.single.updatedAt, DateTime.utc(2026, 12, 6));
+    final reloaded = SubscriptionStore(prefs);
+    await reloaded.load();
+    expect(reloaded.items.single.updatedAt, DateTime.utc(2026, 12, 6));
+  });
+
   test('delete removes the item and notifies', () async {
     var notified = 0;
     final changed = <int>[];

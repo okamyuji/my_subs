@@ -6,13 +6,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'subscription.dart';
 
 class SubscriptionStore extends ChangeNotifier {
-  SubscriptionStore(this._prefs, {this.onChanged});
+  SubscriptionStore(this._prefs, {this.onChanged, DateTime Function()? now})
+    : _now = now ?? (() => DateTime.now().toUtc());
 
   static const key = 'subscriptions_v1';
   static const corruptKey = 'subscriptions_v1_corrupt';
 
   final SharedPreferencesAsync _prefs;
   final Future<void> Function(List<Subscription>)? onChanged;
+  final DateTime Function() _now;
 
   List<Subscription> _items = const [];
   List<Subscription> get items => _items;
@@ -45,7 +47,7 @@ class SubscriptionStore extends ChangeNotifier {
   Future<void> upsert(Subscription s) => _save([
     for (final e in _items)
       if (e.id != s.id) e,
-    s,
+    s.copyWith(updatedAt: _now()),
   ]);
 
   Future<void> delete(String id) => _save([

@@ -1,6 +1,9 @@
 #!/bin/sh
 set -e
 sh tool/check_private.sh --history
+# Git exports these to hooks; in a worktree GIT_DIR is absolute, so the Flutter
+# SDK reads this repo instead of its own checkout and fails to resolve its version.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 # Emulators only: the E2E run clears the app's data and uninstalls it, which
 # would wipe a real phone's subscriptions.
 device=$(adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2=="device" {print $1; exit}')

@@ -19,6 +19,32 @@ void main() {
     expect(back.firstBillingDate, DateTime(2026, 1, 31));
   });
 
+  test('round-trips updatedAt in UTC', () {
+    final s = sub.copyWith(updatedAt: DateTime.utc(2026, 12, 6, 1, 2, 3));
+    final back = Subscription.fromJson(s.toJson()).updatedAt;
+    expect(back, DateTime.utc(2026, 12, 6, 1, 2, 3));
+    expect(back.isUtc, isTrue);
+  });
+
+  test('reads legacy json without updatedAt as 1970', () {
+    final m = sub.toJson()..remove('updatedAt');
+    expect(Subscription.fromJson(m).updatedAt, DateTime.utc(1970));
+  });
+
+  test('normalizes an offset updatedAt to UTC', () {
+    final m = sub.toJson()..['updatedAt'] = '2026-12-06T09:00:00+09:00';
+    expect(Subscription.fromJson(m).updatedAt, DateTime.utc(2026, 12, 6));
+  });
+
+  test('rejects non-string updatedAt', () {
+    final m = sub.toJson()..['updatedAt'] = 5;
+    expect(() => Subscription.fromJson(m), throwsA(isA<TypeError>()));
+  });
+
+  test('copyWith without arguments keeps updatedAt', () {
+    expect(sub.copyWith().updatedAt, sub.updatedAt);
+  });
+
   test('keeps null notifyDaysBefore', () {
     final s = Subscription.fromJson({
       ...sub.toJson(),

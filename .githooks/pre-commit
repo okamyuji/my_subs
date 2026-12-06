@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 sh tool/check_private.sh
+# Git exports these to hooks; in a worktree GIT_DIR is absolute, so the Flutter
+# SDK reads this repo instead of its own checkout and fails to resolve its version.
+# Cleared only after check_private.sh, which must read the index being committed.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 dart format --output=none --set-exit-if-changed .
 flutter analyze --fatal-infos
 flutter test --coverage
