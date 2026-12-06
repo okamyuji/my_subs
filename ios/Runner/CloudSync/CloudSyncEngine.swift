@@ -137,7 +137,7 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
         s, modifications: remote, deletions: deletedIDs, pendingSaves: pending.saves, pendingDeletes: pending.deletes)
     }
     let r = apply(state)
-    guard !r.upserts.isEmpty || !r.deletes.isEmpty else { return }
+    guard r.state != state else { return }
     await commit(upserts: r.upserts, deletes: r.deletes) { apply($0).state }
   }
 
@@ -145,7 +145,8 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
   // fetches the changes again; a Dart failure freezes the saved engine state for the same effect.
   // The changes are applied after the await so that local saves made meanwhile are kept.
   private func commit(upserts: [String], deletes: [String], apply: (SyncState) -> SyncState) async {
-    guard await deliver(upserts, deletes) else {
+    let nothingForDart = upserts.isEmpty && deletes.isEmpty
+    if !nothingForDart, !(await deliver(upserts, deletes)) {
       engineStateFrozen = true
       return
     }
