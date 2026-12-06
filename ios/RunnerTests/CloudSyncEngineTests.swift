@@ -182,6 +182,24 @@ final class CloudSyncEngineTests: XCTestCase {
     XCTAssertEqual(try saved().mirror, [:])
   }
 
+  func testDeleteMadeWhileAFetchedCopyIsDeliveredRemovesItFromDartToo() async throws {
+    var engineRef: CloudSyncEngine?
+    let engine = CloudSyncEngine(stateURL: url, isSignedIn: { _ in false }) { [unowned self] upserts, deletes in
+      delivered.append((upserts, deletes))
+      // The user deletes b while the fetched copy of b is on its way to Dart.
+      if upserts == ["B"] { engineRef?.delete(id: "b") }
+      return true
+    }
+    engineRef = engine
+    engine.start(all: [:])
+
+    await engine.handle(.fetched(records: [record("b", b)], deleted: []), try XCTUnwrap(engine.engine))
+
+    XCTAssertEqual(delivered.map(\.0), [["B"], []])
+    XCTAssertEqual(delivered.map(\.1), [[], ["b"]])
+    XCTAssertEqual(try saved().mirror, [:])
+  }
+
   func testFetchedDeletionOfRecordWithPendingSaveKeepsTheLocalEdit() async throws {
     try SyncStateFile.save(
       SyncState(engineState: nil, mirror: [:], serverSystemFields: ["a": Data([1])], hasUploadedAll: true), to: url)

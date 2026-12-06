@@ -138,20 +138,28 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     }
     let r = apply(state)
     guard r.state != state else { return }
-    await commit(upserts: r.upserts, deletes: r.deletes) { apply($0).state }
+    let deletesBefore = SyncRecord.pendingIDs(syncEngine.state.pendingRecordZoneChanges).deletes
+    guard await commit(upserts: r.upserts, deletes: r.deletes, apply: { apply($0).state }) else { return }
+    // A delete made while the copies were on their way to Dart wins, as a pending delete does above, so
+    // Dart drops those copies too; otherwise Dart keeps a record the mirror no longer has.
+    let deletesNow = SyncRecord.pendingIDs(syncEngine.state.pendingRecordZoneChanges).deletes
+    let revoked = remote.map(\.id).filter { deletesNow.contains($0) && !deletesBefore.contains($0) }
+    if !revoked.isEmpty { _ = await deliver([], revoked) }
   }
 
   // The engine saves its change token after the event handler returns, so a crash before Dart saved
   // fetches the changes again; a Dart failure freezes the saved engine state for the same effect.
   // The changes are applied after the await so that local saves made meanwhile are kept.
-  private func commit(upserts: [String], deletes: [String], apply: (SyncState) -> SyncState) async {
+  @discardableResult
+  private func commit(upserts: [String], deletes: [String], apply: (SyncState) -> SyncState) async -> Bool {
     let nothingForDart = upserts.isEmpty && deletes.isEmpty
     if !nothingForDart, !(await deliver(upserts, deletes)) {
       engineStateFrozen = true
-      return
+      return false
     }
     state = apply(state)
     persist()
+    return true
   }
 
   private func handleSent(

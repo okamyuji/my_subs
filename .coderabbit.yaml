@@ -29,5 +29,3 @@ reviews:
         - After a failed Dart import freezes the saved engine state for the run, a subscription saved
           before the app exits staying unsent until its next edit.
         - A subscription saved during the await of a zone-purge delivery staying unsynced on this device.
-        - A local delete landing during the await of a fetched upsert for the same record, which brings
-          the record back on this device.
