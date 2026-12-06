@@ -15,5 +15,10 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CloudSyncChannel") {
+      CloudSyncChannel.register(messenger: registrar.messenger())
+    }
+    // CKSyncEngine learns about other devices' changes through silent pushes.
+    UIApplication.shared.registerForRemoteNotifications()
   }
 }
