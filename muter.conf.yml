@@ -8,6 +8,8 @@ arguments:
   - for v in $(env | grep -E '_(RelationalOperatorReplacement|RemoveSideEffects|ChangeLogicalConnector|SwapTernary)_[0-9]+_[0-9]+_[0-9]+=' | cut -d= -f1); do export TEST_RUNNER_$v=1; done; xcodebuild test -workspace "$0" -scheme Runner -destination 'platform=iOS Simulator,name=iPhone 17e' -only-testing:RunnerTests -parallel-testing-enabled NO
   - ios/Runner.xcworkspace
 exclude: []
-excludeCalls: []
+# A removed log line changes nothing a test can observe.
+excludeCalls:
+  - log.error
 coverageThreshold: 0
 mutationTestTimeout: 300

@@ -57,11 +57,13 @@ final class SyncRecordTests: XCTestCase {
     XCTAssertNil(SyncRecord.remote(from: noDate))
   }
 
-  func testPendingDeleteIDsListsOnlyDeletes() {
+  func testPendingIDsSplitsSavesAndDeletes() {
     let changes: [CKSyncEngine.PendingRecordZoneChange] = [
       .saveRecord(SyncRecord.recordID("a")), .deleteRecord(SyncRecord.recordID("b")),
     ]
-    XCTAssertEqual(SyncRecord.pendingDeleteIDs(changes), ["b"])
+    let ids = SyncRecord.pendingIDs(changes)
+    XCTAssertEqual(ids.saves, ["a"])
+    XCTAssertEqual(ids.deletes, ["b"])
   }
 
   func testAccountEventMapsEachChangeType() {
@@ -77,5 +79,15 @@ final class SyncRecordTests: XCTestCase {
     let b = CKSyncEngine.PendingRecordZoneChange.deleteRecord(SyncRecord.recordID("b"))
     XCTAssertEqual(SyncRecord.inScope([a, b], .recordIDs([SyncRecord.recordID("a")])), [a])
     XCTAssertEqual(SyncRecord.inScope([a, b], .all), [a, b])
+  }
+
+  func testSaveFailureMapsTheCodesTheAppHandles() {
+    let server = SyncRecord.make(id: "a", local: local, systemFields: nil)
+    let changed = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+    XCTAssertEqual(SyncRecord.saveFailure(changed), .serverChanged(SyncRecord.remote(from: server)))
+    XCTAssertEqual(SyncRecord.saveFailure(CKError(.serverRecordChanged)), .serverChanged(nil))
+    XCTAssertEqual(SyncRecord.saveFailure(CKError(.unknownItem)), .unknownItem)
+    XCTAssertEqual(SyncRecord.saveFailure(CKError(.zoneNotFound)), .zoneNotFound)
+    XCTAssertNil(SyncRecord.saveFailure(CKError(.networkFailure)))
   }
 }
