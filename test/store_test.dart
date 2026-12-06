@@ -181,6 +181,28 @@ void main() {
       expect(sync.deleted, ['a']);
     });
 
+    test('a failed notification reschedule still forwards the stored change to sync', () async {
+      final sync = FakeCloudSync();
+      var failing = false;
+      final store = await seeded(
+        [sub('b', at: jan)],
+        sync: sync,
+        onChanged: (_) async {
+          if (failing) throw StateError('exact alarms not allowed');
+        },
+      );
+      failing = true;
+
+      await expectLater(store.upsert(sub('a')), throwsStateError);
+      await expectLater(store.delete('b'), throwsStateError);
+
+      expect(sync.saved.map((e) => e.id), ['a']);
+      expect(sync.deleted, ['b']);
+      final reloaded = SubscriptionStore(prefs);
+      await reloaded.load();
+      expect(reloaded.items.map((e) => e.id), ['a']);
+    });
+
     test('startSync connects the handler before start', () async {
       final sync = FakeCloudSync();
       final store = await seeded([sub('a', at: jan)], sync: sync);
