@@ -29,3 +29,5 @@ reviews:
         - After a failed Dart import freezes the saved engine state for the run, a subscription saved
           before the app exits staying unsent until its next edit.
         - A subscription saved during the await of a zone-purge delivery staying unsynced on this device.
+        - A delete or edit that was already pending before a fetched delivery and that the engine sends
+          during that delivery's await, leaving the mirror out of step with Dart until the next launch.
