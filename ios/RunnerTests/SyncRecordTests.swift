@@ -56,4 +56,26 @@ final class SyncRecordTests: XCTestCase {
     noDate["updatedAt"] = nil
     XCTAssertNil(SyncRecord.remote(from: noDate))
   }
+
+  func testPendingDeleteIDsListsOnlyDeletes() {
+    let changes: [CKSyncEngine.PendingRecordZoneChange] = [
+      .saveRecord(SyncRecord.recordID("a")), .deleteRecord(SyncRecord.recordID("b")),
+    ]
+    XCTAssertEqual(SyncRecord.pendingDeleteIDs(changes), ["b"])
+  }
+
+  func testAccountEventMapsEachChangeType() {
+    let u = CKRecord.ID(recordName: "u")
+    let v = CKRecord.ID(recordName: "v")
+    XCTAssertEqual(SyncRecord.accountEvent(.signIn(currentUser: u)), .signIn)
+    XCTAssertEqual(SyncRecord.accountEvent(.signOut(previousUser: u)), .signOut)
+    XCTAssertEqual(SyncRecord.accountEvent(.switchAccounts(previousUser: u, currentUser: v)), .switchAccounts)
+  }
+
+  func testInScopeKeepsOnlyChangesTheScopeContains() {
+    let a = CKSyncEngine.PendingRecordZoneChange.saveRecord(SyncRecord.recordID("a"))
+    let b = CKSyncEngine.PendingRecordZoneChange.deleteRecord(SyncRecord.recordID("b"))
+    XCTAssertEqual(SyncRecord.inScope([a, b], .recordIDs([SyncRecord.recordID("a")])), [a])
+    XCTAssertEqual(SyncRecord.inScope([a, b], .all), [a, b])
+  }
 }

@@ -30,11 +30,12 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
       CKSyncEngine.Configuration(
         database: container.privateCloudDatabase, stateSerialization: serialization, delegate: self))
     self.engine = engine
-    Task {
-      let signedIn = (try? await container.accountStatus()) == .available
-      if shouldEnqueueAll(isSignedIn: signedIn, hasUploadedAll: state.hasUploadedAll, event: nil) {
-        enqueueAll(engine)
-      }
+    Task { enqueueAllIfNeeded(signedIn: (try? await container.accountStatus()) == .available) }
+  }
+
+  func enqueueAllIfNeeded(signedIn: Bool) {
+    if let engine, shouldEnqueueAll(isSignedIn: signedIn, hasUploadedAll: state.hasUploadedAll, event: nil) {
+      enqueueAll(engine)
     }
   }
 
@@ -56,16 +57,11 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     case .stateUpdate(let e):
       handleStateUpdate(try? JSONEncoder().encode(e.stateSerialization))
     case .accountChange(let e):
-      switch e.changeType {
-      case .signIn: handleAccountChange(.signIn, syncEngine)
-      case .signOut: handleAccountChange(.signOut, syncEngine)
-      case .switchAccounts: handleAccountChange(.switchAccounts, syncEngine)
-      @unknown default: break
-      }
+      if let event = SyncRecord.accountEvent(e.changeType) { handleAccountChange(event, syncEngine) }
     case .fetchedRecordZoneChanges(let e):
       await handleFetched(
         records: e.modifications.map(\.record),
-        deletedIDs: e.deletions.filter { $0.recordType == SyncRecord.type }.map(\.recordID.recordName))
+        deletedIDs: e.deletions.filter { $0.recordType == SyncRecord.type }.map(\.recordID.recordName), syncEngine)
     case .sentRecordZoneChanges(let e):
       await handleSent(
         saved: e.savedRecords, failed: e.failedRecordSaves.map { (record: $0.record, error: $0.error) }, syncEngine)
@@ -77,7 +73,7 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
   func nextRecordZoneChangeBatch(_ context: CKSyncEngine.SendChangesContext, syncEngine: CKSyncEngine) async
     -> CKSyncEngine.RecordZoneChangeBatch?
   {
-    await batch(syncEngine.state.pendingRecordZoneChanges.filter { context.options.scope.contains($0) }, syncEngine)
+    await batch(SyncRecord.inScope(syncEngine.state.pendingRecordZoneChanges, context.options.scope), syncEngine)
   }
 
   func batch(_ pending: [CKSyncEngine.PendingRecordZoneChange], _ syncEngine: CKSyncEngine) async
@@ -113,10 +109,11 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     }
   }
 
-  func handleFetched(records: [CKRecord], deletedIDs: [String]) async {
-    let mods = records.compactMap(SyncRecord.remote)
-    guard !mods.isEmpty || !deletedIDs.isEmpty else { return }
-    let r = applyFetched(state, modifications: mods, deletions: deletedIDs)
+  func handleFetched(records: [CKRecord], deletedIDs: [String], _ syncEngine: CKSyncEngine) async {
+    let r = applyFetched(
+      state, modifications: records.compactMap(SyncRecord.remote), deletions: deletedIDs,
+      pendingDeletes: SyncRecord.pendingDeleteIDs(syncEngine.state.pendingRecordZoneChanges))
+    guard !r.upserts.isEmpty || !r.deletes.isEmpty else { return }
     state = r.state
     // The engine saves its change token after this returns, so a crash before Dart saved refetches the changes.
     await deliver(r.upserts, r.deletes)

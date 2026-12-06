@@ -47,10 +47,12 @@ struct RemoteRecord: Equatable {
 }
 
 // Every fetched JSON goes to Dart, which keeps only the newer ones; the mirror follows the same rule.
-func applyFetched(_ s: SyncState, modifications: [RemoteRecord], deletions: [String])
-  -> (state: SyncState, upserts: [String], deletes: [String])
-{
+// A record this device deleted but has not sent yet stays deleted, or it would come back here only.
+func applyFetched(
+  _ s: SyncState, modifications: [RemoteRecord], deletions: [String], pendingDeletes: Set<String>
+) -> (state: SyncState, upserts: [String], deletes: [String]) {
   var out = s
+  let modifications = modifications.filter { !pendingDeletes.contains($0.id) }
   for m in modifications {
     out.serverSystemFields[m.id] = m.systemFields
     if let local = out.mirror[m.id], resolveConflict(local: local.updatedAt, server: m.record.updatedAt) == .local {

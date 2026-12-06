@@ -31,6 +31,28 @@ enum SyncRecord {
     return archiver.encodedData
   }
 
+  static func pendingDeleteIDs(_ changes: [CKSyncEngine.PendingRecordZoneChange]) -> Set<String> {
+    Set(changes.compactMap { change in
+      if case .deleteRecord(let id) = change { return id.recordName }
+      return nil
+    })
+  }
+
+  static func inScope(
+    _ changes: [CKSyncEngine.PendingRecordZoneChange], _ scope: CKSyncEngine.SendChangesOptions.Scope
+  ) -> [CKSyncEngine.PendingRecordZoneChange] {
+    changes.filter { scope.contains($0) }
+  }
+
+  static func accountEvent(_ change: CKSyncEngine.Event.AccountChange.ChangeType) -> AccountEvent? {
+    switch change {
+    case .signIn: return .signIn
+    case .signOut: return .signOut
+    case .switchAccounts: return .switchAccounts
+    @unknown default: return nil
+    }
+  }
+
   private static func decode(_ data: Data) -> CKRecord? {
     guard let unarchiver = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
     unarchiver.requiresSecureCoding = true
