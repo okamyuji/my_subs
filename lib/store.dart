@@ -52,20 +52,20 @@ class SubscriptionStore extends ChangeNotifier {
 
   Future<void> upsert(Subscription s) => _serialized(() async {
     final stamped = s.copyWith(updatedAt: _now());
-    await _persist([
+    await _save([
       for (final e in _items)
         if (e.id != s.id) e,
       stamped,
     ]);
-    await _publishThenSync(() => sync.save(stamped));
+    await _syncSafely(() => sync.save(stamped));
   });
 
   Future<void> delete(String id) => _serialized(() async {
-    await _persist([
+    await _save([
       for (final e in _items)
         if (e.id != id) e,
     ]);
-    await _publishThenSync(() => sync.delete(id));
+    await _syncSafely(() => sync.delete(id));
   });
 
   /// The handler must be set before start: the native side may deliver
@@ -125,24 +125,9 @@ class SubscriptionStore extends ChangeNotifier {
   }
 
   Future<void> _save(List<Subscription> next) async {
-    await _persist(next);
-    await _publish();
-  }
-
-  /// A failed write throws here, so nothing is sent for a change that was not stored.
-  Future<void> _persist(List<Subscription> next) async {
     await _prefs.setString(key, jsonEncode([for (final e in next) e.toJson()]));
     _items = next;
-  }
-
-  /// The change is already stored, so it reaches sync even when a listener
-  /// (the notification reschedule) fails; that failure still reaches the caller.
-  Future<void> _publishThenSync(Future<void> Function() call) async {
-    try {
-      await _publish();
-    } finally {
-      await _syncSafely(call);
-    }
+    await _publish();
   }
 
   Future<void> _publish() async {
