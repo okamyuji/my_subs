@@ -183,11 +183,14 @@ final class CloudSyncEngineTests: XCTestCase {
   }
 
   func testFetchedDeletionOfRecordWithPendingSaveKeepsTheLocalEdit() async throws {
-    let (engine, ck) = try await started([:])
+    try SyncStateFile.save(
+      SyncState(engineState: nil, mirror: [:], serverSystemFields: ["a": Data([1])], hasUploadedAll: true), to: url)
+    let (engine, ck) = try await started(["a": a])
     engine.save(id: "a", record: a)
     await engine.handle(.fetched(records: [], deleted: [("a", SyncRecord.type)]), ck)
     XCTAssertTrue(delivered.isEmpty)
     XCTAssertEqual(try saved().mirror, ["a": a])
+    XCTAssertEqual(try saved().serverSystemFields, [:])
     XCTAssertTrue(pending(ck).contains(.saveRecord(SyncRecord.recordID("a"))))
   }
 
