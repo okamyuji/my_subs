@@ -2,10 +2,11 @@
 # variables to the test process, so re-export muter's variables with that prefix.
 # With this sh wrapper muter prints "could not gather coverage data"; coverage is checked with xccov instead.
 # The workspace path is a separate argument ($0) so it resolves inside muter's mutated copy.
+# A mutant can leave a test waiting for a second reply; the per-test allowance turns that hang into a failure.
 executable: /bin/sh
 arguments:
   - -c
-  - for v in $(env | grep -E '_(RelationalOperatorReplacement|RemoveSideEffects|ChangeLogicalConnector|SwapTernary)_[0-9]+_[0-9]+_[0-9]+=' | cut -d= -f1); do export TEST_RUNNER_$v=1; done; xcodebuild test -workspace "$0" -scheme Runner -destination 'platform=iOS Simulator,name=iPhone 17e' -only-testing:RunnerTests -parallel-testing-enabled NO
+  - for v in $(env | grep -E '_(RelationalOperatorReplacement|RemoveSideEffects|ChangeLogicalConnector|SwapTernary)_[0-9]+_[0-9]+_[0-9]+=' | cut -d= -f1); do export TEST_RUNNER_$v=1; done; xcodebuild test -workspace "$0" -scheme Runner -destination 'platform=iOS Simulator,name=iPhone 17e' -only-testing:RunnerTests -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 30
   - ios/Runner.xcworkspace
 exclude: []
 # A removed log line changes nothing a test can observe.

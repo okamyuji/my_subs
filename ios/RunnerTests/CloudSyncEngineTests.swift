@@ -182,6 +182,80 @@ final class CloudSyncEngineTests: XCTestCase {
     XCTAssertEqual(try saved().mirror, [:])
   }
 
+  func testDeleteMadeWhileAFetchedCopyIsDeliveredRemovesItFromDartToo() async throws {
+    var engineRef: CloudSyncEngine?
+    let engine = CloudSyncEngine(stateURL: url, isSignedIn: { _ in false }) { [unowned self] upserts, deletes in
+      delivered.append((upserts, deletes))
+      // The user deletes b while the fetched copy of b is on its way to Dart.
+      if upserts == ["B"] { engineRef?.delete(id: "b") }
+      return true
+    }
+    engineRef = engine
+    engine.start(all: [:])
+
+    await engine.handle(.fetched(records: [record("b", b)], deleted: []), try XCTUnwrap(engine.engine))
+
+    XCTAssertEqual(delivered.map(\.0), [["B"], []])
+    XCTAssertEqual(delivered.map(\.1), [[], ["b"]])
+    XCTAssertEqual(try saved().mirror, [:])
+  }
+
+  func testDeleteSentByTheEngineDuringTheDeliveryStillRemovesTheCopyFromDart() async throws {
+    var engineRef: CloudSyncEngine?
+    let engine = CloudSyncEngine(stateURL: url, isSignedIn: { _ in false }) { [unowned self] upserts, deletes in
+      delivered.append((upserts, deletes))
+      if upserts == ["B"], let ref = engineRef {
+        ref.delete(id: "b")
+        // The engine sends the delete before the delivery returns, so it is no longer pending.
+        ref.engine?.state.remove(pendingRecordZoneChanges: [.deleteRecord(SyncRecord.recordID("b"))])
+      }
+      return true
+    }
+    engineRef = engine
+    engine.start(all: [:])
+
+    await engine.handle(.fetched(records: [record("b", b)], deleted: []), try XCTUnwrap(engine.engine))
+
+    XCTAssertEqual(delivered.map(\.1), [[], ["b"]])
+    XCTAssertEqual(try saved().mirror, [:])
+    XCTAssertEqual(try saved().serverSystemFields, [:])
+  }
+
+  func testNoDeleteGoesToDartWhenTheDeliveryDuringWhichItWasMadeFailed() async throws {
+    var engineRef: CloudSyncEngine?
+    let engine = CloudSyncEngine(stateURL: url, isSignedIn: { _ in false }) { [unowned self] upserts, deletes in
+      delivered.append((upserts, deletes))
+      engineRef?.delete(id: "b")
+      return false
+    }
+    engineRef = engine
+    engine.start(all: [:])
+
+    await engine.handle(.fetched(records: [record("b", b)], deleted: []), try XCTUnwrap(engine.engine))
+
+    XCTAssertEqual(delivered.count, 1)
+  }
+
+  func testDeleteMadeWhileAConflictCopyIsDeliveredRemovesItFromDartToo() async throws {
+    var engineRef: CloudSyncEngine?
+    let engine = CloudSyncEngine(stateURL: url, isSignedIn: { _ in false }) { [unowned self] upserts, deletes in
+      delivered.append((upserts, deletes))
+      if upserts == ["S"] { engineRef?.delete(id: "a") }
+      return true
+    }
+    engineRef = engine
+    engine.start(all: ["a": a])
+    let ck = try XCTUnwrap(engine.engine)
+    let server = record("a", LocalRecord(json: "S", updatedAt: Date(timeIntervalSince1970: 9)))
+    let error = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+
+    await engine.handle(.sent(saved: [], deletedIDs: [], failed: [(server, error)]), ck)
+
+    XCTAssertEqual(delivered.map(\.0), [["S"], []])
+    XCTAssertEqual(delivered.map(\.1), [[], ["a"]])
+    XCTAssertEqual(try saved().mirror, [:])
+  }
+
   func testFetchedDeletionOfRecordWithPendingSaveKeepsTheLocalEdit() async throws {
     try SyncStateFile.save(
       SyncState(engineState: nil, mirror: [:], serverSystemFields: ["a": Data([1])], hasUploadedAll: true), to: url)

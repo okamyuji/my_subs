@@ -18,6 +18,8 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
   // After Dart failed to save fetched changes, the saved engine state stays at the last good one,
   // so the next launch fetches those changes again.
   private var engineStateFrozen = false
+  // Ids deleted on this device while copies are on their way to Dart; nil when no delivery is in flight.
+  private var deletedDuringDelivery: Set<String>?
 
   init(
     stateURL: URL, isSignedIn: @escaping (CKContainer) async -> Bool = CloudSyncEngine.accountAvailable,
@@ -64,6 +66,7 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     state.serverSystemFields[id] = nil
     persist()
     engine?.state.add(pendingRecordZoneChanges: [.deleteRecord(SyncRecord.recordID(id))])
+    deletedDuringDelivery?.insert(id)
   }
 
   func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
@@ -123,7 +126,7 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
   private func handleZonesDeleted(_ zones: [String]) async {
     let deletes = applyZoneDeletion(state, deletedZones: zones).deletes
     guard !deletes.isEmpty else { return }
-    await commit(upserts: [], deletes: deletes) { applyZoneDeletion($0, deletedZones: zones).state }
+    await commit(upserts: [], ids: [], deletes: deletes) { applyZoneDeletion($0, deletedZones: zones).state }
   }
 
   private func handleFetched(
@@ -138,20 +141,45 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     }
     let r = apply(state)
     guard r.state != state else { return }
-    await commit(upserts: r.upserts, deletes: r.deletes) { apply($0).state }
+    await commit(upserts: r.upserts, ids: remote.map(\.id), deletes: r.deletes) { apply($0).state }
   }
 
   // The engine saves its change token after the event handler returns, so a crash before Dart saved
   // fetches the changes again; a Dart failure freezes the saved engine state for the same effect.
   // The changes are applied after the await so that local saves made meanwhile are kept.
-  private func commit(upserts: [String], deletes: [String], apply: (SyncState) -> SyncState) async {
-    let nothingForDart = upserts.isEmpty && deletes.isEmpty
-    if !nothingForDart, !(await deliver(upserts, deletes)) {
-      engineStateFrozen = true
-      return
+  private func commit(
+    upserts: [String], ids: [String], deletes: [String], apply: (SyncState) -> SyncState
+  ) async {
+    var revoked: [String] = []
+    if !(upserts.isEmpty && deletes.isEmpty) {
+      let result = await deliverToDart(upserts, ids: ids, deletes: deletes)
+      guard result.saved else {
+        engineStateFrozen = true
+        return
+      }
+      revoked = result.revoked
     }
     state = apply(state)
+    // The engine may have sent the delete already, so apply no longer sees it as pending.
+    for id in revoked {
+      state.mirror[id] = nil
+      state.serverSystemFields[id] = nil
+    }
     persist()
+  }
+
+  // A delete made while the copies were on their way to Dart wins, as a pending delete does, and the
+  // mirror has already dropped the record, so Dart drops its copy too.
+  private func deliverToDart(
+    _ upserts: [String], ids: [String], deletes: [String]
+  ) async -> (saved: Bool, revoked: [String]) {
+    deletedDuringDelivery = []
+    let saved = await deliver(upserts, deletes)
+    let revoked = ids.filter { deletedDuringDelivery?.contains($0) ?? false }
+    deletedDuringDelivery = nil
+    guard saved else { return (false, []) }
+    if !revoked.isEmpty { _ = await deliver([], revoked) }
+    return (true, revoked)
   }
 
   private func handleSent(
@@ -167,6 +195,7 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     var resend: [CKSyncEngine.PendingRecordZoneChange] = []
     var saveZone = false
     var upserts: [String] = []
+    var upsertIDs: [String] = []
     for (record, error) in failed {
       // Other codes are either retried by the engine itself or not recoverable here.
       guard let failure = SyncRecord.saveFailure(error) else {
@@ -177,14 +206,17 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
       state = plan.state
       if plan.resend { resend.append(.saveRecord(record.recordID)) }
       saveZone = saveZone || plan.saveZone
-      if let json = plan.upsert { upserts.append(json) }
+      if let json = plan.upsert {
+        upserts.append(json)
+        upsertIDs.append(record.recordID.recordName)
+      }
     }
     if saveZone {
       syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: SyncRecord.zoneID))])
     }
     syncEngine.state.add(pendingRecordZoneChanges: resend)
     persist()
-    if !upserts.isEmpty { _ = await deliver(upserts, []) }
+    if !upserts.isEmpty { _ = await deliverToDart(upserts, ids: upsertIDs, deletes: []) }
   }
 
   private func enqueueAll(_ syncEngine: CKSyncEngine) {
