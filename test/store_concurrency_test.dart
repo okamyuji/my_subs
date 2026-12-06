@@ -22,6 +22,25 @@ final class SlowPrefs extends InMemorySharedPreferencesAsync {
   }
 }
 
+/// The first write fails, as a full disk would; later writes succeed.
+final class FailOncePrefs extends InMemorySharedPreferencesAsync {
+  FailOncePrefs() : super.empty();
+  var _failed = false;
+
+  @override
+  Future<bool> setString(
+    String key,
+    String value,
+    SharedPreferencesOptions options,
+  ) async {
+    if (!_failed) {
+      _failed = true;
+      throw StateError('disk full');
+    }
+    return super.setString(key, value, options);
+  }
+}
+
 Subscription sub(String id, {int amount = 100, DateTime? at}) => Subscription(
   id: id,
   name: id,
@@ -81,4 +100,17 @@ void main() {
       expect(await storedIds(prefs), unorderedEquals(['local-a', 'remote-b']));
     },
   );
+
+  test('a failed save does not stop later saves', () async {
+    SharedPreferencesAsyncPlatform.instance = FailOncePrefs();
+    final failing = SharedPreferencesAsync();
+    final s = SubscriptionStore(failing);
+    await s.load();
+
+    await expectLater(s.upsert(sub('a')), throwsStateError);
+    await s.upsert(sub('b'));
+    await s.applyRemote([remoteB], []);
+
+    expect(await storedIds(failing), unorderedEquals(['b', 'remote-b']));
+  });
 }
