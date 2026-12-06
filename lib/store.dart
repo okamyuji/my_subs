@@ -50,7 +50,7 @@ class SubscriptionStore extends ChangeNotifier {
     await _publish();
   }
 
-  Future<void> upsert(Subscription s) async {
+  Future<void> upsert(Subscription s) => _serialized(() async {
     final stamped = s.copyWith(updatedAt: _now());
     await _save([
       for (final e in _items)
@@ -58,15 +58,15 @@ class SubscriptionStore extends ChangeNotifier {
       stamped,
     ]);
     await _syncSafely(() => sync.save(stamped));
-  }
+  });
 
-  Future<void> delete(String id) async {
+  Future<void> delete(String id) => _serialized(() async {
     await _save([
       for (final e in _items)
         if (e.id != id) e,
     ]);
     await _syncSafely(() => sync.delete(id));
-  }
+  });
 
   /// The handler must be set before start: the native side may deliver
   /// remote changes as soon as it starts.
@@ -75,32 +75,44 @@ class SubscriptionStore extends ChangeNotifier {
     return sync.start(_items);
   }
 
-  /// Last write wins: a remote record replaces the local one only when its
-  /// updatedAt is strictly newer. Never echoes back to [sync].
-  Future<void> applyRemote(
-    List<String> upsertsJson,
-    List<String> deletes,
-  ) async {
-    final byId = {for (final e in _items) e.id: e};
-    var changed = false;
-    for (final raw in upsertsJson) {
-      final Subscription remote;
-      try {
-        remote = Subscription.fromJson(jsonDecode(raw) as Map<String, Object?>);
-      } catch (e) {
-        debugPrint('skipped invalid remote record: $e');
-        continue;
-      }
-      final local = byId[remote.id];
-      if (local == null || remote.updatedAt.isAfter(local.updatedAt)) {
-        byId[remote.id] = remote;
-        changed = true;
-      }
-    }
-    for (final id in deletes) {
-      changed = byId.remove(id) != null || changed;
-    }
-    if (changed) await _save(byId.values.toList());
+  /// Last write wins: a remote record replaces the local one unless the local
+  /// one is strictly newer; a tie goes to the server, as on the native side.
+  /// Never echoes back to [sync].
+  Future<void> applyRemote(List<String> upsertsJson, List<String> deletes) =>
+      _serialized(() async {
+        final byId = {for (final e in _items) e.id: e};
+        var changed = false;
+        for (final raw in upsertsJson) {
+          final Subscription remote;
+          try {
+            remote = Subscription.fromJson(
+              jsonDecode(raw) as Map<String, Object?>,
+            );
+          } catch (e) {
+            debugPrint('skipped invalid remote record: $e');
+            continue;
+          }
+          final local = byId[remote.id];
+          if (local == null || !local.updatedAt.isAfter(remote.updatedAt)) {
+            byId[remote.id] = remote;
+            changed = true;
+          }
+        }
+        for (final id in deletes) {
+          changed = byId.remove(id) != null || changed;
+        }
+        if (changed) await _save(byId.values.toList());
+      });
+
+  // Remote changes arrive whenever the native side fetches them. Each change
+  // reads _items, awaits the write and then replaces _items, so overlapping
+  // changes would drop one another; they run one at a time instead.
+  Future<void> _tail = Future.value();
+
+  Future<void> _serialized(Future<void> Function() body) {
+    final run = _tail.then((_) => body());
+    _tail = run.catchError((Object _) {});
+    return run;
   }
 
   Future<void> _syncSafely(Future<void> Function() call) async {
