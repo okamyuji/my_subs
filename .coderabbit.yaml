@@ -23,3 +23,6 @@ reviews:
         - A subscription saved during the await of a zone-deletion import staying unsynced until the next
           launch.
         - An out-of-date state update arriving after a newer one.
+        - A send conflict won by the server whose Dart save then fails, leaving the old copy on this
+          device until the next change.
+        - A malformed remote record logged with an excerpt of its JSON on the user's own device.
