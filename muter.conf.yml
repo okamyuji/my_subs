@@ -6,8 +6,11 @@ arguments:
   - -scheme
   - Runner
   - -destination
-  - platform=iOS Simulator,name=iPhone 17e
+  - platform=iOS Simulator,id=A161FD40-D2AA-40F8-A921-22198412EB80
   - -only-testing:RunnerTests
+  - -parallel-testing-enabled
+  - "NO"
 exclude: []
 excludeCalls: []
 coverageThreshold: 0
+mutationTestTimeout: 900
