@@ -29,7 +29,7 @@ String notifyLabel(int? days) => switch (days) {
 };
 
 class Subscription {
-  const Subscription({
+  Subscription({
     required this.id,
     required this.name,
     required this.category,
@@ -38,7 +38,8 @@ class Subscription {
     required this.firstBillingDate,
     this.notifyDaysBefore,
     this.memo = '',
-  });
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.utc(1970);
 
   // Out-of-range values would hang the billing loops (interval 0), so they
   // are treated like any other corrupt data and go to the backup path.
@@ -52,6 +53,10 @@ class Subscription {
       firstBillingDate: DateTime.parse(json['firstBillingDate']! as String),
       notifyDaysBefore: json['notifyDaysBefore'] as int?,
       memo: json['memo'] as String? ?? '',
+      updatedAt: switch (json['updatedAt'] as String?) {
+        final v? => DateTime.parse(v).toUtc(),
+        null => null,
+      },
     );
     if (s.amountYen < 1 ||
         !intervalChoices.contains(s.intervalMonths) ||
@@ -69,6 +74,19 @@ class Subscription {
   final DateTime firstBillingDate;
   final int? notifyDaysBefore;
   final String memo;
+  final DateTime updatedAt;
+
+  Subscription copyWith({DateTime? updatedAt}) => Subscription(
+    id: id,
+    name: name,
+    category: category,
+    amountYen: amountYen,
+    intervalMonths: intervalMonths,
+    firstBillingDate: firstBillingDate,
+    notifyDaysBefore: notifyDaysBefore,
+    memo: memo,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -79,5 +97,6 @@ class Subscription {
     'firstBillingDate': firstBillingDate.toIso8601String().substring(0, 10),
     'notifyDaysBefore': notifyDaysBefore,
     'memo': memo,
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
   };
 }
