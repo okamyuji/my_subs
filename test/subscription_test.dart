@@ -94,4 +94,17 @@ void main() {
     expect(notifyLabel(3), '3日前');
     expect(Category.news.label, 'ニュース・書籍');
   });
+
+  test('constructor normalizes updatedAt to UTC', () {
+    final s = Subscription(
+      id: '1',
+      name: 'n',
+      category: Category.video,
+      amountYen: 1,
+      intervalMonths: 1,
+      firstBillingDate: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1, 9),
+    );
+    expect(s.updatedAt.isUtc, isTrue);
+  });
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mutations version="1.0">
+  <files>
+    <file>lib/cloud_sync.dart
+      <lines begin="13" end="83"/>
+    </file>
+    <file>lib/store.dart
+      <lines begin="9" end="19"/>
+      <lines begin="53" end="106"/>
+    </file>
+    <file>lib/subscription.dart
+      <lines begin="42" end="42"/>
+    </file>
+  </files>
+  <commands>
+    <command group="test" expected-return="0" working-directory=".">flutter test test/store_test.dart test/cloud_sync_test.dart test/subscription_test.dart</command>
+  </commands>
+</mutations>
