@@ -5,6 +5,7 @@
 *.pbxuser
 *.perspectivev3
 **/*sync/
+!Runner/CloudSync/
 .sconsign.dblite
 .tags*
 **/.vagrant/
