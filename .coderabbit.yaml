@@ -31,3 +31,5 @@ reviews:
         - A subscription saved during the await of a zone-purge delivery staying unsynced on this device.
         - A delete or edit that was already pending before a fetched delivery and that the engine sends
           during that delivery's await, leaving the mirror out of step with Dart until the next launch.
+        - A subscription deleted during a delivery and then edited and saved before that delivery ends (the
+          user decided to accept this: the deleted copy shows for milliseconds only), losing that edit.
