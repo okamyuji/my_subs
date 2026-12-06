@@ -49,8 +49,9 @@ struct RemoteRecord: Equatable {
 }
 
 // Every fetched JSON goes to Dart, which keeps only the newer ones; the mirror follows the same rule.
-// Unsent local work wins over what arrives: a pending delete keeps the record deleted, and a pending
-// save keeps the edit so that sending it recreates the record.
+// Edits are last-write-wins by updatedAt, so a newer fetched edit replaces an unsent local one.
+// Unsent local work wins over fetched deletions only: a pending delete keeps the record deleted, and a
+// pending save keeps a record that another device deleted, so that sending it recreates the record.
 func applyFetched(
   _ s: SyncState, modifications: [RemoteRecord], deletions: [String], pendingSaves: Set<String>,
   pendingDeletes: Set<String>
