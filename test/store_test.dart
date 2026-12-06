@@ -214,10 +214,10 @@ void main() {
       expect(calls, 0);
     });
 
-    test('applyRemote ignores upserts with the same updatedAt', () async {
+    test('applyRemote takes the server copy on the same updatedAt, as the native side does', () async {
       final store = await seeded([sub('a', amount: 200, at: feb)]);
       await store.applyRemote([_subJson(sub('a', amount: 999, at: feb))], []);
-      expect(store.items.single.amountYen, 200);
+      expect(store.items.single.amountYen, 999);
     });
 
     test('applyRemote removes deleted ids', () async {

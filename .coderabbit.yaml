@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  path_instructions:
+    - path: "**"
+      instructions: |
+        Design decisions for iCloud sync (iOS only, CloudKit private database through CKSyncEngine).
+        Do not raise findings that ask to change these; raise a finding only when the code breaks one.
+        - Local storage (shared_preferences) is the source of truth. A sync failure must never remove a
+          local subscription, and the app works unchanged when iCloud is signed out. Android does not sync.
+        - Conflicts: the record with the newer `updatedAt` wins; a tie goes to the server copy.
+        - A remote change to a subscription with a local pending delete is ignored; a remote delete of a
+          subscription with a local pending edit is ignored.
+        - When the user deletes the app's iCloud data or resets encrypted data (zone deleted, purged or
+          encryptedDataReset), local subscriptions are deleted too and are not uploaded again.
+        - Signing in uploads every local subscription once; signing out or switching accounts resets the
+          engine state and keeps local data.
+        - Subscription ids are microsecond timestamps from the creating device.
+        Accepted risks, not to be raised again:
+        - Two devices creating a subscription in the same microsecond.
+        - Clock skew between devices deciding which edit is newer, and two edits with the same timestamp.
+        - A Dart import failure at the first sync, right after every record is queued, leaving existing
+          subscriptions unsent until they are edited.
+        - A subscription saved during the await of a zone-deletion import staying unsynced until the next
+          launch.
+        - An out-of-date state update arriving after a newer one.
+        - A send conflict won by the server whose Dart save then fails, leaving the old copy on this
+          device until the next change.
+        - A malformed remote record logged with an excerpt of its JSON on the user's own device.

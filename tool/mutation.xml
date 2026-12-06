@@ -14,6 +14,6 @@
     <regex pattern="'out-of-range subscription'"/>
   </exclude>
   <commands>
-    <command group="test" expected-return="0" working-directory=".">flutter test test/store_test.dart test/cloud_sync_test.dart test/subscription_test.dart</command>
+    <command group="test" expected-return="0" working-directory=".">flutter test test/store_test.dart test/store_concurrency_test.dart test/cloud_sync_test.dart test/subscription_test.dart</command>
   </commands>
 </mutations>
