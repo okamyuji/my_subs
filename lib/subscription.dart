@@ -39,7 +39,7 @@ class Subscription {
     this.notifyDaysBefore,
     this.memo = '',
     DateTime? updatedAt,
-  }) : updatedAt = updatedAt ?? DateTime.utc(1970);
+  }) : updatedAt = (updatedAt ?? DateTime.utc(1970)).toUtc();
 
   // Out-of-range values would hang the billing loops (interval 0), so they
   // are treated like any other corrupt data and go to the backup path.
