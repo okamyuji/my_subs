@@ -1,7 +1,7 @@
 import CloudKit
 
 enum SyncRecord {
-  static let zoneID = CKRecordZone.ID(zoneName: "Subscriptions")
+  static let zoneID = CKRecordZone.ID(zoneName: subscriptionZoneName)
   static let type = "Subscription"
 
   static func recordID(_ id: String) -> CKRecord.ID {
@@ -31,11 +31,26 @@ enum SyncRecord {
     return archiver.encodedData
   }
 
-  static func pendingDeleteIDs(_ changes: [CKSyncEngine.PendingRecordZoneChange]) -> Set<String> {
-    Set(changes.compactMap { change in
-      if case .deleteRecord(let id) = change { return id.recordName }
-      return nil
-    })
+  static func pendingIDs(_ changes: [CKSyncEngine.PendingRecordZoneChange]) -> (saves: Set<String>, deletes: Set<String>) {
+    var saves = Set<String>()
+    var deletes = Set<String>()
+    for change in changes {
+      switch change {
+      case .saveRecord(let id): saves.insert(id.recordName)
+      case .deleteRecord(let id): deletes.insert(id.recordName)
+      @unknown default: break
+      }
+    }
+    return (saves, deletes)
+  }
+
+  static func saveFailure(_ error: CKError) -> SaveFailure? {
+    switch error.code {
+    case .serverRecordChanged: return .serverChanged(error.serverRecord.flatMap(remote))
+    case .unknownItem: return .unknownItem
+    case .zoneNotFound: return .zoneNotFound
+    default: return nil
+    }
   }
 
   static func inScope(

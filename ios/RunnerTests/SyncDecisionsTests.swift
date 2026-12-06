@@ -80,7 +80,7 @@ final class SyncDecisionsTests: XCTestCase {
 
   func testFetchedNewerServerRecordReplacesMirrorAndStoresFields() {
     let server = RemoteRecord(id: "a", record: rec("S", t.addingTimeInterval(1)), systemFields: Data([9]))
-    let r = applyFetched(state(mirror: ["a": rec("L", t)]), modifications: [server], deletions: [], pendingDeletes: [])
+    let r = applyFetched(state(mirror: ["a": rec("L", t)]), modifications: [server], deletions: [], pendingSaves: [], pendingDeletes: [])
     XCTAssertEqual(r.state, state(mirror: ["a": server.record], fields: ["a": Data([9])]))
     XCTAssertEqual(r.upserts, ["S"])
     XCTAssertEqual(r.deletes, [])
@@ -88,20 +88,20 @@ final class SyncDecisionsTests: XCTestCase {
 
   func testFetchedOlderServerRecordKeepsLocalMirrorButStoresFields() {
     let server = RemoteRecord(id: "a", record: rec("S", t), systemFields: Data([9]))
-    let r = applyFetched(state(mirror: ["a": rec("L", t.addingTimeInterval(1))]), modifications: [server], deletions: [], pendingDeletes: [])
+    let r = applyFetched(state(mirror: ["a": rec("L", t.addingTimeInterval(1))]), modifications: [server], deletions: [], pendingSaves: [], pendingDeletes: [])
     XCTAssertEqual(r.state, state(mirror: ["a": rec("L", t.addingTimeInterval(1))], fields: ["a": Data([9])]))
     XCTAssertEqual(r.upserts, ["S"])
   }
 
   func testFetchedUnknownRecordIsAddedToMirror() {
     let server = RemoteRecord(id: "b", record: rec("S", t), systemFields: Data([9]))
-    let r = applyFetched(state(mirror: [:]), modifications: [server], deletions: [], pendingDeletes: [])
+    let r = applyFetched(state(mirror: [:]), modifications: [server], deletions: [], pendingSaves: [], pendingDeletes: [])
     XCTAssertEqual(r.state.mirror, ["b": server.record])
   }
 
   func testFetchedDeletionRemovesMirrorAndFields() {
     let s = state(mirror: ["a": rec("L", t), "b": rec("B", t)], fields: ["a": Data([1]), "b": Data([2])])
-    let r = applyFetched(s, modifications: [], deletions: ["a"], pendingDeletes: [])
+    let r = applyFetched(s, modifications: [], deletions: ["a"], pendingSaves: [], pendingDeletes: [])
     XCTAssertEqual(r.state, state(mirror: ["b": rec("B", t)], fields: ["b": Data([2])]))
     XCTAssertEqual(r.upserts, [])
     XCTAssertEqual(r.deletes, ["a"])
@@ -151,15 +151,36 @@ final class SyncDecisionsTests: XCTestCase {
   func testFetchedRecordWithPendingDeleteIsNotDelivered() {
     let server = RemoteRecord(id: "a", record: rec("S", t), systemFields: Data([9]))
     let s = state(mirror: [:])
-    let r = applyFetched(s, modifications: [server], deletions: [], pendingDeletes: ["a"])
+    let r = applyFetched(s, modifications: [server], deletions: [], pendingSaves: [], pendingDeletes: ["a"])
     XCTAssertEqual(r.state, s)
     XCTAssertEqual(r.upserts, [])
   }
 
   func testFetchedRecordWithOtherPendingDeleteIsDelivered() {
     let server = RemoteRecord(id: "a", record: rec("S", t), systemFields: Data([9]))
-    let r = applyFetched(state(mirror: [:]), modifications: [server], deletions: [], pendingDeletes: ["b"])
+    let r = applyFetched(state(mirror: [:]), modifications: [server], deletions: [], pendingSaves: [], pendingDeletes: ["b"])
     XCTAssertEqual(r.state, state(mirror: ["a": server.record], fields: ["a": Data([9])]))
     XCTAssertEqual(r.upserts, ["S"])
+  }
+
+  func testFetchedDeletionOfRecordWithPendingSaveKeepsTheLocalEditButDropsFields() {
+    let s = state(mirror: ["a": rec("L", t), "b": rec("B", t)], fields: ["a": Data([1]), "b": Data([2])])
+    let r = applyFetched(s, modifications: [], deletions: ["a", "b"], pendingSaves: ["a"], pendingDeletes: [])
+    XCTAssertEqual(r.state, state(mirror: ["a": rec("L", t)]))
+    XCTAssertEqual(r.deletes, ["b"])
+  }
+
+  func testDeletionOfOurZoneDropsAllLocalDataButNotTheUploadFlag() {
+    let s = state(mirror: ["b": rec("B", t), "a": rec("A", t)], fields: ["a": Data([1])])
+    let r = applyZoneDeletion(s, deletedZones: ["Subscriptions"])
+    XCTAssertEqual(r.state, state(mirror: [:]))
+    XCTAssertEqual(r.deletes, ["a", "b"])
+  }
+
+  func testDeletionOfAnotherZoneKeepsEverything() {
+    let s = state(mirror: ["a": rec("A", t)], fields: ["a": Data([1])])
+    let r = applyZoneDeletion(s, deletedZones: ["Other"])
+    XCTAssertEqual(r.state, s)
+    XCTAssertEqual(r.deletes, [])
   }
 }

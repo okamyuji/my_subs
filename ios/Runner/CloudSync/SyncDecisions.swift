@@ -1,5 +1,7 @@
 import Foundation
 
+let subscriptionZoneName = "Subscriptions"
+
 enum ConflictWinner: Equatable { case local, server }
 
 // A tie goes to the server so both devices converge on the same record.
@@ -47,9 +49,11 @@ struct RemoteRecord: Equatable {
 }
 
 // Every fetched JSON goes to Dart, which keeps only the newer ones; the mirror follows the same rule.
-// A record this device deleted but has not sent yet stays deleted, or it would come back here only.
+// Unsent local work wins over what arrives: a pending delete keeps the record deleted, and a pending
+// save keeps the edit so that sending it recreates the record.
 func applyFetched(
-  _ s: SyncState, modifications: [RemoteRecord], deletions: [String], pendingDeletes: Set<String>
+  _ s: SyncState, modifications: [RemoteRecord], deletions: [String], pendingSaves: Set<String>,
+  pendingDeletes: Set<String>
 ) -> (state: SyncState, upserts: [String], deletes: [String]) {
   var out = s
   let modifications = modifications.filter { !pendingDeletes.contains($0.id) }
@@ -61,10 +65,22 @@ func applyFetched(
     out.mirror[m.id] = m.record
   }
   for id in deletions {
-    out.mirror[id] = nil
     out.serverSystemFields[id] = nil
   }
-  return (out, modifications.map(\.record.json), deletions)
+  let deletes = deletions.filter { !pendingSaves.contains($0) }
+  for id in deletes {
+    out.mirror[id] = nil
+  }
+  return (out, modifications.map(\.record.json), deletes)
+}
+
+// A purged or reset zone must not be uploaded again (CKSyncEngineEvent.h), so every local record goes too.
+func applyZoneDeletion(_ s: SyncState, deletedZones: [String]) -> (state: SyncState, deletes: [String]) {
+  guard deletedZones.contains(subscriptionZoneName) else { return (s, []) }
+  var out = s
+  out.mirror = [:]
+  out.serverSystemFields = [:]
+  return (out, s.mirror.keys.sorted())
 }
 
 enum SaveFailure: Equatable {

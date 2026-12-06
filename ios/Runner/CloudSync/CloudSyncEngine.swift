@@ -7,15 +7,29 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
   private static let log = Logger(subsystem: "work.okamyuji.mySubs", category: "CloudSync")
 
   private let stateURL: URL
-  private let deliver: ([String], [String]) async -> Void
+  private let isSignedIn: (CKContainer) async -> Bool
+  // Returns whether Dart saved the changes.
+  private let deliver: ([String], [String]) async -> Bool
   private var state = SyncState(engineState: nil, mirror: [:], serverSystemFields: [:], hasUploadedAll: false)
   private(set) var engine: CKSyncEngine?
+  private(set) var accountCheck: Task<Void, Never>?
   // hasUploadedAll may only reach disk together with an engine state that holds the queued saves.
   private var enqueuedAll = false
+  // After Dart failed to save fetched changes, the saved engine state stays at the last good one,
+  // so the next launch fetches those changes again.
+  private var engineStateFrozen = false
 
-  init(stateURL: URL, deliver: @escaping ([String], [String]) async -> Void) {
+  init(
+    stateURL: URL, isSignedIn: @escaping (CKContainer) async -> Bool = CloudSyncEngine.accountAvailable,
+    deliver: @escaping ([String], [String]) async -> Bool
+  ) {
     self.stateURL = stateURL
+    self.isSignedIn = isSignedIn
     self.deliver = deliver
+  }
+
+  static func accountAvailable(_ container: CKContainer) async -> Bool {
+    (try? await container.accountStatus()) == .available
   }
 
   func start(all: [String: LocalRecord]) {
@@ -30,10 +44,10 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
       CKSyncEngine.Configuration(
         database: container.privateCloudDatabase, stateSerialization: serialization, delegate: self))
     self.engine = engine
-    Task { enqueueAllIfNeeded(signedIn: (try? await container.accountStatus()) == .available) }
+    accountCheck = Task { enqueueAllIfNeeded(signedIn: await isSignedIn(container)) }
   }
 
-  func enqueueAllIfNeeded(signedIn: Bool) {
+  private func enqueueAllIfNeeded(signedIn: Bool) {
     if let engine, shouldEnqueueAll(isSignedIn: signedIn, hasUploadedAll: state.hasUploadedAll, event: nil) {
       enqueueAll(engine)
     }
@@ -53,20 +67,17 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
   }
 
   func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
-    switch event {
-    case .stateUpdate(let e):
-      handleStateUpdate(try? JSONEncoder().encode(e.stateSerialization))
-    case .accountChange(let e):
-      if let event = SyncRecord.accountEvent(e.changeType) { handleAccountChange(event, syncEngine) }
-    case .fetchedRecordZoneChanges(let e):
-      await handleFetched(
-        records: e.modifications.map(\.record),
-        deletedIDs: e.deletions.filter { $0.recordType == SyncRecord.type }.map(\.recordID.recordName), syncEngine)
-    case .sentRecordZoneChanges(let e):
-      await handleSent(
-        saved: e.savedRecords, failed: e.failedRecordSaves.map { (record: $0.record, error: $0.error) }, syncEngine)
-    default:
-      break
+    guard let input = EngineInput.from(event) else { return }
+    await handle(input, syncEngine)
+  }
+
+  func handle(_ input: EngineInput, _ syncEngine: CKSyncEngine) async {
+    switch input {
+    case .stateUpdate(let data): handleStateUpdate(data)
+    case .account(let event): handleAccountChange(event, syncEngine)
+    case .zonesDeleted(let zones): await handleZonesDeleted(zones)
+    case .fetched(let records, let deleted): await handleFetched(records, deleted, syncEngine)
+    case .sent(let saved, let deletedIDs, let failed): await handleSent(saved, deletedIDs, failed, syncEngine)
     }
   }
 
@@ -91,8 +102,8 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     }
   }
 
-  func handleStateUpdate(_ engineState: Data?) {
-    state.engineState = engineState
+  private func handleStateUpdate(_ engineState: Data?) {
+    if !engineStateFrozen { state.engineState = engineState }
     if enqueuedAll {
       state.hasUploadedAll = true
       enqueuedAll = false
@@ -100,7 +111,7 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     persist()
   }
 
-  func handleAccountChange(_ event: AccountEvent, _ syncEngine: CKSyncEngine) {
+  private func handleAccountChange(_ event: AccountEvent, _ syncEngine: CKSyncEngine) {
     state = stateAfter(event, state)
     persist()
     // The engine drops its pending changes on an account change, so they are queued again here.
@@ -109,34 +120,61 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     }
   }
 
-  func handleFetched(records: [CKRecord], deletedIDs: [String], _ syncEngine: CKSyncEngine) async {
-    let r = applyFetched(
-      state, modifications: records.compactMap(SyncRecord.remote), deletions: deletedIDs,
-      pendingDeletes: SyncRecord.pendingDeleteIDs(syncEngine.state.pendingRecordZoneChanges))
+  private func handleZonesDeleted(_ zones: [String]) async {
+    let deletes = applyZoneDeletion(state, deletedZones: zones).deletes
+    guard !deletes.isEmpty else { return }
+    await commit(upserts: [], deletes: deletes) { applyZoneDeletion($0, deletedZones: zones).state }
+  }
+
+  private func handleFetched(
+    _ records: [CKRecord], _ deleted: [(id: String, type: CKRecord.RecordType)], _ syncEngine: CKSyncEngine
+  ) async {
+    let remote = records.compactMap(SyncRecord.remote)
+    let deletedIDs = deleted.filter { $0.type == SyncRecord.type }.map(\.id)
+    func apply(_ s: SyncState) -> (state: SyncState, upserts: [String], deletes: [String]) {
+      let pending = SyncRecord.pendingIDs(syncEngine.state.pendingRecordZoneChanges)
+      return applyFetched(
+        s, modifications: remote, deletions: deletedIDs, pendingSaves: pending.saves, pendingDeletes: pending.deletes)
+    }
+    let r = apply(state)
     guard !r.upserts.isEmpty || !r.deletes.isEmpty else { return }
-    state = r.state
-    // The engine saves its change token after this returns, so a crash before Dart saved refetches the changes.
-    await deliver(r.upserts, r.deletes)
+    await commit(upserts: r.upserts, deletes: r.deletes) { apply($0).state }
+  }
+
+  // The engine saves its change token after the event handler returns, so a crash before Dart saved
+  // fetches the changes again; a Dart failure freezes the saved engine state for the same effect.
+  // The changes are applied after the await so that local saves made meanwhile are kept.
+  private func commit(upserts: [String], deletes: [String], apply: (SyncState) -> SyncState) async {
+    guard await deliver(upserts, deletes) else {
+      engineStateFrozen = true
+      return
+    }
+    state = apply(state)
     persist()
   }
 
-  func handleSent(saved: [CKRecord], failed: [(record: CKRecord, error: CKError)], _ syncEngine: CKSyncEngine)
-    async
-  {
+  private func handleSent(
+    _ saved: [CKRecord], _ deletedIDs: [String], _ failed: [(record: CKRecord, error: CKError)],
+    _ syncEngine: CKSyncEngine
+  ) async {
     for record in saved {
       state.serverSystemFields[record.recordID.recordName] = SyncRecord.systemFields(of: record)
+    }
+    for id in deletedIDs {
+      state.serverSystemFields[id] = nil
     }
     var resend: [CKSyncEngine.PendingRecordZoneChange] = []
     var saveZone = false
     var upserts: [String] = []
-    for failed in failed {
-      guard let failure = Self.saveFailure(failed.error) else {
-        Self.log.error("save \(failed.record.recordID.recordName) failed: \(failed.error)")
+    for (record, error) in failed {
+      // Other codes are either retried by the engine itself or not recoverable here.
+      guard let failure = SyncRecord.saveFailure(error) else {
+        Self.log.error("save \(record.recordID.recordName) failed: \(error)")
         continue
       }
-      let plan = planFailedSave(state, id: failed.record.recordID.recordName, failure: failure)
+      let plan = planFailedSave(state, id: record.recordID.recordName, failure: failure)
       state = plan.state
-      if plan.resend { resend.append(.saveRecord(failed.record.recordID)) }
+      if plan.resend { resend.append(.saveRecord(record.recordID)) }
       saveZone = saveZone || plan.saveZone
       if let json = plan.upsert { upserts.append(json) }
     }
@@ -144,18 +182,8 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
       syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: SyncRecord.zoneID))])
     }
     syncEngine.state.add(pendingRecordZoneChanges: resend)
-    if !upserts.isEmpty { await deliver(upserts, []) }
     persist()
-  }
-
-  // Other codes are either retried by the engine itself or not recoverable here.
-  private static func saveFailure(_ error: CKError) -> SaveFailure? {
-    switch error.code {
-    case .serverRecordChanged: return .serverChanged(error.serverRecord.flatMap(SyncRecord.remote))
-    case .unknownItem: return .unknownItem
-    case .zoneNotFound: return .zoneNotFound
-    default: return nil
-    }
+    if !upserts.isEmpty { _ = await deliver(upserts, []) }
   }
 
   private func enqueueAll(_ syncEngine: CKSyncEngine) {
@@ -171,5 +199,49 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
     } catch {
       Self.log.error("saving sync state failed: \(error)")
     }
+  }
+}
+
+// The values CloudSyncEngine needs from a CKSyncEngine.Event. Event payloads have no public
+// initializers, so tests drive the engine with these values instead.
+enum EngineInput {
+  case stateUpdate(Data?)
+  case account(AccountEvent)
+  case zonesDeleted([String])
+  case fetched(records: [CKRecord], deleted: [(id: String, type: CKRecord.RecordType)])
+  case sent(saved: [CKRecord], deletedIDs: [String], failed: [(record: CKRecord, error: CKError)])
+
+  // One pattern per extractor keeps each untestable piece to a single branch.
+  static func from(_ event: CKSyncEngine.Event) -> EngineInput? {
+    stateUpdate(event) ?? account(event) ?? zonesDeleted(event) ?? fetched(event) ?? sent(event)
+  }
+
+  private static func stateUpdate(_ event: CKSyncEngine.Event) -> EngineInput? {
+    guard case .stateUpdate(let e) = event else { return nil }
+    return .stateUpdate(try? JSONEncoder().encode(e.stateSerialization))
+  }
+
+  private static func account(_ event: CKSyncEngine.Event) -> EngineInput? {
+    guard case .accountChange(let e) = event else { return nil }
+    return SyncRecord.accountEvent(e.changeType).map(EngineInput.account)
+  }
+
+  private static func zonesDeleted(_ event: CKSyncEngine.Event) -> EngineInput? {
+    guard case .fetchedDatabaseChanges(let e) = event else { return nil }
+    return .zonesDeleted(e.deletions.map(\.zoneID.zoneName))
+  }
+
+  private static func fetched(_ event: CKSyncEngine.Event) -> EngineInput? {
+    guard case .fetchedRecordZoneChanges(let e) = event else { return nil }
+    return .fetched(
+      records: e.modifications.map(\.record),
+      deleted: e.deletions.map { (id: $0.recordID.recordName, type: $0.recordType) })
+  }
+
+  private static func sent(_ event: CKSyncEngine.Event) -> EngineInput? {
+    guard case .sentRecordZoneChanges(let e) = event else { return nil }
+    return .sent(
+      saved: e.savedRecords, deletedIDs: e.deletedRecordIDs.map(\.recordName),
+      failed: e.failedRecordSaves.map { (record: $0.record, error: $0.error) })
   }
 }

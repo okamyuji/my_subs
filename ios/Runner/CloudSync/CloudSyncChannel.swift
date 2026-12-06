@@ -1,7 +1,9 @@
 import Flutter
+import os
 
 @MainActor
 enum CloudSyncChannel {
+  private nonisolated static let log = Logger(subsystem: "work.okamyuji.mySubs", category: "CloudSync")
   nonisolated static let defaultStateURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appending(path: "cloud_sync_state.json")
 
@@ -12,8 +14,10 @@ enum CloudSyncChannel {
     let engine = CloudSyncEngine(stateURL: stateURL) { upserts, deletes in
       // Dart answers only after it has saved, which is what lets the engine persist its state.
       await withCheckedContinuation { done in
-        channel.invokeMethod("remoteChanges", arguments: ["upserts": upserts, "deletes": deletes]) { _ in
-          done.resume()
+        channel.invokeMethod("remoteChanges", arguments: ["upserts": upserts, "deletes": deletes]) { reply in
+          let saved = dartSaved(reply)
+          if !saved { log.error("remoteChanges failed in Dart: \(String(describing: reply))") }
+          done.resume(returning: saved)
         }
       }
     }
@@ -39,6 +43,10 @@ enum CloudSyncChannel {
       return result(FlutterMethodNotImplemented)
     }
     result(nil)
+  }
+
+  nonisolated static func dartSaved(_ reply: Any?) -> Bool {
+    !(reply is FlutterError) && (reply as AnyObject) !== (FlutterMethodNotImplemented as AnyObject)
   }
 
   private static func badArgs(_ call: FlutterMethodCall) -> FlutterError {
