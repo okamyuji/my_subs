@@ -150,24 +150,36 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
   private func commit(
     upserts: [String], ids: [String], deletes: [String], apply: (SyncState) -> SyncState
   ) async {
-    let nothingForDart = upserts.isEmpty && deletes.isEmpty
-    if !nothingForDart, !(await deliverToDart(upserts, ids: ids, deletes: deletes)) {
-      engineStateFrozen = true
-      return
+    var revoked: [String] = []
+    if !(upserts.isEmpty && deletes.isEmpty) {
+      let result = await deliverToDart(upserts, ids: ids, deletes: deletes)
+      guard result.saved else {
+        engineStateFrozen = true
+        return
+      }
+      revoked = result.revoked
     }
     state = apply(state)
+    // The engine may have sent the delete already, so apply no longer sees it as pending.
+    for id in revoked {
+      state.mirror[id] = nil
+      state.serverSystemFields[id] = nil
+    }
     persist()
   }
 
   // A delete made while the copies were on their way to Dart wins, as a pending delete does, and the
   // mirror has already dropped the record, so Dart drops its copy too.
-  private func deliverToDart(_ upserts: [String], ids: [String], deletes: [String]) async -> Bool {
+  private func deliverToDart(
+    _ upserts: [String], ids: [String], deletes: [String]
+  ) async -> (saved: Bool, revoked: [String]) {
     deletedDuringDelivery = []
     let saved = await deliver(upserts, deletes)
     let revoked = ids.filter { deletedDuringDelivery?.contains($0) ?? false }
     deletedDuringDelivery = nil
-    if saved, !revoked.isEmpty { _ = await deliver([], revoked) }
-    return saved
+    guard saved else { return (false, []) }
+    if !revoked.isEmpty { _ = await deliver([], revoked) }
+    return (true, revoked)
   }
 
   private func handleSent(

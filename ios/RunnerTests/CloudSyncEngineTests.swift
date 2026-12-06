@@ -217,6 +217,23 @@ final class CloudSyncEngineTests: XCTestCase {
     await engine.handle(.fetched(records: [record("b", b)], deleted: []), try XCTUnwrap(engine.engine))
 
     XCTAssertEqual(delivered.map(\.1), [[], ["b"]])
+    XCTAssertEqual(try saved().mirror, [:])
+    XCTAssertEqual(try saved().serverSystemFields, [:])
+  }
+
+  func testNoDeleteGoesToDartWhenTheDeliveryDuringWhichItWasMadeFailed() async throws {
+    var engineRef: CloudSyncEngine?
+    let engine = CloudSyncEngine(stateURL: url, isSignedIn: { _ in false }) { [unowned self] upserts, deletes in
+      delivered.append((upserts, deletes))
+      engineRef?.delete(id: "b")
+      return false
+    }
+    engineRef = engine
+    engine.start(all: [:])
+
+    await engine.handle(.fetched(records: [record("b", b)], deleted: []), try XCTUnwrap(engine.engine))
+
+    XCTAssertEqual(delivered.count, 1)
   }
 
   func testDeleteMadeWhileAConflictCopyIsDeliveredRemovesItFromDartToo() async throws {
