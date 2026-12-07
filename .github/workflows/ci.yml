@@ -35,6 +35,8 @@ jobs:
 
   ios:
     runs-on: macos-latest
+    # 成功時は11〜18分。シミュレータの起動や xcodebuild test が止まっても6時間待たない
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +74,6 @@ jobs:
           -only-testing:RunnerTests
           -parallel-testing-enabled NO
       - name: Integration test
-        # 普段は2〜5分で終わる。シミュレータへの起動や接続が止まると既定の6時間待つので、早めに打ち切る
+        # 普段は1〜5分で終わる。シミュレータへの起動や接続が止まると既定の6時間待つので、早めに打ち切る
         timeout-minutes: 15
         run: flutter test integration_test/app_test.dart -d "$SIM_UDID"
