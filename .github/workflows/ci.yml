@@ -35,7 +35,7 @@ jobs:
 
   ios:
     runs-on: macos-latest
-    # 成功時は11〜18分。シミュレータの起動や xcodebuild test が止まっても6時間待たない
+    # 成功時は7〜19分。シミュレータの起動や xcodebuild test が止まっても6時間待たない
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
