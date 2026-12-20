@@ -76,4 +76,12 @@ jobs:
       - name: Integration test
         # 普段は1〜5分で終わる。シミュレータへの起動や接続が止まると既定の6時間待つので、早めに打ち切る
         timeout-minutes: 15
-        run: flutter test integration_test/app_test.dart -d "$SIM_UDID"
+        # 止まるときは「Xcode build done」のあと無出力になる。-v でインストール、起動、VM service 接続のどこで止まったかを残す
+        run: flutter test integration_test/app_test.dart -d "$SIM_UDID" -v
+      - name: Simulator log of the app
+        if: failure() && env.SIM_UDID != ''
+        timeout-minutes: 5
+        run: >
+          xcrun simctl spawn "$SIM_UDID" log show
+          --last 20m --style compact
+          --predicate 'process == "Runner" OR eventMessage CONTAINS "work.okamyuji.mySubs"'
