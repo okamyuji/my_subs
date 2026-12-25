@@ -24,7 +24,7 @@ git config core.hooksPath .githooks
 
 iOS実機向けにビルドするときは、Apple DeveloperのTeam IDを`ios/Flutter/DevelopmentTeam.xcconfig`に`DEVELOPMENT_TEAM = <Team ID>`の形で書きます。このファイルは`.gitignore`の対象です。Xcodeの署名画面でチームを選ぶと`project.pbxproj`にTeam IDが書き込まれてしまうので、署名画面での選択は避けてください。
 
-pre-commitは非公開ファイルの確認、フォーマット、静的解析、テスト、カバレッジ80%以上の判定を順に実行します。pre-pushは履歴全体の非公開ファイルの確認と、接続中のAndroidエミュレータでのE2Eテストを実行するので、push前にエミュレータを起動しておいてください。続けて`tool/ios_test.sh`が使い捨てのiOSシミュレータを作り、Swiftの単体テストとE2Eテストを実行してから消します。E2Eテストはアプリのデータを消してアンインストールするため、実機では実行しません。GitHub Actionsのワークフローは、mainへのpushとpull requestごとにpre-commitと同じ検証を実行します。加えて、履歴全体の非公開ファイルの確認、その確認のテスト、セキュリティスキャン、debug APKのビルドが対象です。iOSのジョブはmacOSのランナーでiOSシミュレータ向けのビルドだけを確かめます。シミュレータとエミュレータを使うテストはCIで実行せず、pre-pushだけで実行します。
+pre-commitは非公開ファイルの確認、フォーマット、静的解析、テスト、カバレッジ80%以上の判定を順に実行します。pre-pushは履歴全体の非公開ファイルの確認と、接続中のAndroidエミュレータでのE2Eテストを実行するので、push前にエミュレータを起動しておいてください。続けて`tool/ios_test.sh`が使い捨てのiOSシミュレータを作り、Swiftの単体テストとE2Eテストを実行してから消します。このためpushにはmacOSとXcodeが必要です。E2Eテストはアプリのデータを消してアンインストールするため、実機では実行しません。GitHub Actionsのワークフローは、mainへのpushとpull requestごとにpre-commitと同じ検証を実行します。加えて、履歴全体の非公開ファイルの確認、その確認のテスト、セキュリティスキャン、debug APKのビルドが対象です。iOSのジョブはmacOSのランナーでiOSシミュレータ向けのビルドだけを確かめます。シミュレータとエミュレータを使うテストはCIで実行せず、pre-pushだけで実行します。
 
 ### iCloud同期の準備
 
