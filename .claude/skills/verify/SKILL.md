@@ -9,7 +9,8 @@ description: my_subsをiOSシミュレーターで起動し、購読の追加、
 
    ```sh
    flutter pub get
-   id=$(xcrun simctl create my_subs-verify "iPhone 17")
+   type=$(xcrun simctl list devicetypes | sed -nE 's/^(iPhone [0-9]+) \(.*/\1/p' | sort -V | tail -1)
+   id=$(xcrun simctl create my_subs-verify "$type")
    xcrun simctl bootstatus "$id" -b
    flutter test integration_test/app_test.dart -d "$id"
    ```
@@ -35,7 +36,7 @@ description: my_subsをiOSシミュレーターで起動し、購読の追加、
 4. シミュレーターと画像を消す。
 
    ```sh
-   xcrun simctl shutdown "$id"; xcrun simctl delete "$id"; rm -f /tmp/my_subs-verify*.png
+   xcrun simctl shutdown "$id"; xcrun simctl delete "$id"; rm -f /tmp/my_subs-verify.png /tmp/my_subs-verify-large.png
    ```
 
 5. シミュレーターではiCloud同期を確かめられない。同期を変えたら、実機での確認が要ることを報告に書く。
