@@ -5,11 +5,11 @@ description: my_subsをiOSシミュレーターで起動し、購読の追加、
 
 リポジトリの直下で、次の順に実行する。シェルの変数は呼び出しをまたぐと消えるので、続けて使うコマンドは1回にまとめるか、値を控えて設定し直す。実機とMac版は利用者の購読データを持つので、頼まれたときだけ使う。
 
-1. シミュレーターを起動し、結合テストを流す。
+1. 使い捨てのシミュレーターを作り、結合テストを流す。テストは保存済みの購読を消すので、既にあるシミュレーターは使わない。
 
    ```sh
    flutter pub get
-   id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for v in json.load(sys.stdin)["devices"].values() for d in v if d["name"].startswith("iPhone")))')
+   id=$(xcrun simctl create my_subs-verify "iPhone 17")
    xcrun simctl bootstatus "$id" -b
    flutter test integration_test/app_test.dart -d "$id"
    ```
@@ -32,11 +32,10 @@ description: my_subsをiOSシミュレーターで起動し、購読の追加、
    sleep 2; xcrun simctl io "$id" screenshot /tmp/my_subs-verify-large.png
    ```
 
-4. 表示の設定を戻し、`xcrun simctl shutdown "$id"`で終える。
+4. シミュレーターと画像を消す。
 
    ```sh
-   xcrun simctl ui "$id" appearance light; xcrun simctl ui "$id" content_size large
-   xcrun simctl shutdown "$id"
+   xcrun simctl shutdown "$id"; xcrun simctl delete "$id"; rm -f /tmp/my_subs-verify*.png
    ```
 
 5. シミュレーターではiCloud同期を確かめられない。同期を変えたら、実機での確認が要ることを報告に書く。
