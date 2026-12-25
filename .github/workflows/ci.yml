@@ -35,8 +35,8 @@ jobs:
 
   ios:
     runs-on: macos-latest
-    # 成功時は7〜19分。シミュレータの起動や xcodebuild test が止まっても6時間待たない
-    timeout-minutes: 45
+    # シミュレータのテストは pre-push で流す。ローカルのフックを通らない Dependabot の PR のために、ビルドだけ確かめる
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,40 +48,3 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build ios --simulator --debug
-      - name: Pick and boot an iPhone simulator
-        run: |
-          xcrun simctl list devices available
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
-              if "iOS" not in runtime:
-                  continue
-              for d in devices:
-                  if d["name"].startswith("iPhone"):
-                      print(d["udid"])
-                      sys.exit(0)
-          sys.exit("no iPhone simulator available")
-          ')
-          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-      - name: Swift unit tests
-        run: >
-          xcodebuild test
-          -workspace ios/Runner.xcworkspace
-          -scheme Runner
-          -destination "platform=iOS Simulator,id=$SIM_UDID"
-          -only-testing:RunnerTests
-          -parallel-testing-enabled NO
-      - name: Integration test
-        # 普段は1〜5分で終わる。シミュレータへの起動や接続が止まると既定の6時間待つので、早めに打ち切る
-        timeout-minutes: 15
-        # 止まるときは「Xcode build done」のあと無出力になる。-v でインストール、起動、VM service 接続のどこで止まったかを残す
-        run: flutter test integration_test/app_test.dart -d "$SIM_UDID" -v
-      - name: Simulator log of the app
-        if: failure() && env.SIM_UDID != ''
-        timeout-minutes: 5
-        run: >
-          xcrun simctl spawn "$SIM_UDID" log show
-          --last 20m --style compact
-          --predicate 'process == "Runner" OR eventMessage CONTAINS "work.okamyuji.mySubs"'
